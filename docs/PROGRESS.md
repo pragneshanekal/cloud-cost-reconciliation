@@ -7,7 +7,7 @@
 - [x] 4. Airflow DAG + month-close gate
 - [x] 5. Review pass 1 → fix → verify → REVIEW_LOG.md (pass 1: 3 findings; pass 2: 5 findings)
 - [x] 6. Evidence.dev pages + GitHub Actions → Netlify (deploy step skips cleanly: no Netlify secrets set)
-- [x] 7. Final review pass (pass 3: 5 findings, all fixed) → README → CI green. Deploy step ready; skipped until Netlify secrets are added
+- [x] 7. Final review pass (pass 3: 5 findings, all fixed) → README → CI green → deployed by CI to https://cloud-cost-reconciliation.netlify.app (2026-12-15)
 
 ## Decisions
 

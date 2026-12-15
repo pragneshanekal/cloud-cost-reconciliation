@@ -10,6 +10,11 @@ from __future__ import annotations
 from datetime import date
 
 
+# Every month must be reconciled for every provider we are billed by. A provider
+# with neither data nor an invoice is a missing feed, not a pass.
+EXPECTED_PROVIDERS = ("AWS", "Google Cloud")
+
+
 class ReconciliationGateError(RuntimeError):
     """The month does not tie out to the provider invoices. Not retryable."""
 
@@ -28,6 +33,10 @@ def check_month_close(con, month: date) -> dict:
     problems = []
     if not rows:
         problems.append(f"no invoices found for {month:%Y-%m}")
+    present = {r[0] for r in rows}
+    for provider in EXPECTED_PROVIDERS:
+        if provider not in present:
+            problems.append(f"{provider}: no invoice and no billing data for {month:%Y-%m}")
     for provider, invoice, platform, diff, status in rows:
         if invoice is None:
             problems.append(f"{provider}: platform has cost but no invoice was loaded")

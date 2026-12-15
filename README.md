@@ -10,7 +10,7 @@ layer, and a seeded generator for the cloud accounts.
 | Result (Oct–Dec 2026, 6 invoices) | |
 |---|---|
 | Platform vs invoices | **$0.00** on every invoice |
-| Naive "sum everything" vs invoices | off by **$259,443** (GCP credits counted twice + month-end timing) |
+| Naive "sum everything" vs invoices | off by **$268,689** — every GCP credit counted twice |
 | Legacy tool vs platform | every team-month difference assigned to a named cause; **$0.00 unexplained** |
 
 ## The problem

@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: focus_cost
+    columns:
+      - name: x_line_id
+        data_tests:
+          # Fails when a row is duplicated (re-loaded day, or nested credits joined to
+          # a duplicated parent row).
+          - unique
+      - name: ChargeCategory
+        data_tests:
+          # Fails when the export grows a line type the CASE mapping does not know
+          # (e.g. AWS Tax, SavingsPlanCoveredUsage): it would map to NULL.
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Usage", "Credit", "Adjustment"]

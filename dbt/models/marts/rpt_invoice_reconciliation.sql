@@ -1,6 +1,7 @@
 -- Invoice vs platform per provider per invoice month. The platform number is the
 -- FOCUS BilledCost total for the billing period; it must equal the invoice to the
--- cent. The naive number (sum of every line, by usage month) is shown alongside.
+-- cent. The naive number (every line + every nested credit, by invoice month) is
+-- shown alongside; its gap to the invoice is the double count.
 with platform as (
     select ProviderName as provider_name, BillingPeriodStart as invoice_month,
            sum(BilledCost) as platform_cost
@@ -11,7 +12,7 @@ inv as (
     select * from {{ ref('stg_invoices') }}
 ),
 naive as (
-    select provider_name, usage_month, naive_total from {{ ref('int_naive_cost_by_month') }}
+    select provider_name, invoice_month, naive_total from {{ ref('int_naive_cost_by_month') }}
 ),
 joined as (
     select
@@ -42,4 +43,4 @@ select
     end                                                    as status
 from joined as j
 left join naive as n
-  on n.provider_name = j.provider_name and n.usage_month = j.invoice_month
+  on n.provider_name = j.provider_name and n.invoice_month = j.invoice_month

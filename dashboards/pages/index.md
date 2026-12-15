@@ -23,13 +23,14 @@ AWS and GCP billing exports, unified into one FOCUS cost model and reconciled to
 provider invoices, Oct–Dec 2026.
 
 <BigValue data={headline} value=abs_difference title="Platform vs invoices" fmt='$#,##0.00' />
-<BigValue data={headline} value=naive_error title="Naive sum is off by" fmt='$#,##0' />
+<BigValue data={headline} value=naive_error title="Naive sum double counts" fmt='$#,##0' />
 <BigValue data={headline} value=invoiced title="Invoiced" fmt='$#,##0.0,,"M"' />
 <BigValue data={headline} value=tied title="Invoice-months tied" />
 
 **Why the naive sum is wrong:** GCP puts credits inside each usage row *and* the feed
 repeats them as separate credit lines. Adding everything up counts every GCP credit
-twice. Late-arriving month-end usage is invoiced in the next month.
+twice. The platform drops the repeated lines (matched by credit id) and groups GCP by
+invoice month, because late-arriving month-end usage is invoiced the next month.
 
 <DataTable data={months} rows=all>
   <Column id=provider_name title=Provider />

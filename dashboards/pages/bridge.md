@@ -34,4 +34,4 @@ where step_kind = 'adjust'
 order by provider_name, month
 ```
 
-<BarChart data={all_steps} x=month y=amount_usd series=step yFmt='$#,##0' title="Bridge adjustments by month (Google Cloud; AWS has none)" />
+<BarChart data={all_steps} x=month y=amount_usd series=step yFmt='$#,##0' title="Double count removed, by month (Google Cloud; AWS has none)" />

@@ -9,7 +9,7 @@
 - [x] 6. Evidence.dev pages + GitHub Actions → Netlify (deploy step skips cleanly: no Netlify secrets set)
 - [x] 7. Final review pass (pass 3: 5 findings, all fixed) → README → CI green → deployed by CI to https://cloud-cost-reconciliation.netlify.app (2026-12-15)
 
-- [x] 8. Walkthrough video (`docs/walkthrough/`): 54 captioned slides, 7.1 min, 8 MB, rendered from `script.md` by `render.py` (Pillow + ffmpeg); no narration, since no offline TTS is installed. `render.py` fails if the script names a path that is not in the repo.
+- [x] 8. Walkthrough video (`docs/walkthrough/`): 54 slides, 7.7 min, 13 MB, narrated with Piper (offline neural TTS, voice `en_US-lessac-medium`) and captioned. `render.py` builds slides (Pillow), narration (Piper) and the MP4 (ffmpeg) from `script.md`, and fails if the script names a path that is not in the repo. Checked by transcribing the narration back with Whisper (97% word match; the only mispronunciations, of CI, team and double-count, were fixed) and by confirming each slide's narration falls inside that slide.
 
 ## Decisions
 

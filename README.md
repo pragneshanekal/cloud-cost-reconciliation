@@ -17,10 +17,11 @@ layer, and a seeded generator for the cloud accounts.
 
 ## Walkthrough
 
-A 7-minute captioned video tour of the repository: what each file does and where it
-sits in the data flow: [`docs/walkthrough/walkthrough.mp4`](docs/walkthrough/walkthrough.mp4).
+An 8-minute narrated, captioned video tour of the repository: what each file does and
+where it sits in the data flow: [`docs/walkthrough/walkthrough.mp4`](docs/walkthrough/walkthrough.mp4).
 It is rendered from [`docs/walkthrough/script.md`](docs/walkthrough/script.md) by
-`python docs/walkthrough/render.py` (Pillow + ffmpeg).
+`python docs/walkthrough/render.py` (Pillow, Piper offline text-to-speech and ffmpeg;
+see `docs/walkthrough/requirements.txt`).
 
 ## The problem
 

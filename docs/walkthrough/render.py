@@ -1,12 +1,16 @@
 """Render the repository walkthrough video from script.md.
 
-    python docs/walkthrough/render.py            # slides + walkthrough.mp4
-    python docs/walkthrough/render.py --slides   # slides only (PNG, for checking)
+    pip install -r docs/walkthrough/requirements.txt
+    python docs/walkthrough/render.py              # slides + narration + walkthrough.mp4
+    python docs/walkthrough/render.py --no-voice   # captions only, no audio
+    python docs/walkthrough/render.py --slides     # slides only (PNG, for checking)
 
 Reads docs/walkthrough/script.md, draws 1920x1080 PNG slides with Pillow into
-docs/walkthrough/build/ (git-ignored), then assembles them with ffmpeg into
-docs/walkthrough/walkthrough.mp4. Captions only, no audio. Deterministic: same
-script, same fonts -> same slides.
+docs/walkthrough/build/ (git-ignored), speaks each slide's `Say:` line with Piper
+(an offline neural TTS; the voice model is downloaded once from Hugging Face into
+build/voices/), then assembles slides and narration with ffmpeg into
+docs/walkthrough/walkthrough.mp4. Each slide stays up for its narration plus a short
+pause, or for its caption reading time if that is longer.
 
 Before drawing, every file-tree path and every backquoted repo path in the script
 is checked against the repository, so the video cannot name a file that is not there.
@@ -15,11 +19,14 @@ is checked against the repository, so the video cannot name a file that is not t
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.request
+import wave
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +37,21 @@ ROOT = HERE.parents[1]
 SCRIPT = HERE / "script.md"
 BUILD = HERE / "build"
 OUT = HERE / "walkthrough.mp4"
+
+# Narration: Piper voice, fetched once into build/voices/ (pinned commit of rhasspy/piper-voices).
+VOICE = "en_US-lessac-medium"
+VOICE_URL = ("https://huggingface.co/rhasspy/piper-voices/resolve/"
+             "{rev}/en/en_US/lessac/medium/{name}")
+VOICE_REV = os.environ.get("WALKTHROUGH_VOICE_REV", "main")
+LENGTH_SCALE = "0.9"           # a little faster than Piper's default
+LEAD, TAIL = 0.35, 0.65        # silence before / after each slide's narration (s)
+
+# How the voice should say terms it would otherwise mispronounce (whole words only).
+SAY_AS = {
+    "AWS": "A W S", "GCP": "G C P", "dbt": "D B T", "DuckDB": "duck D B", "SQL": "sequel",
+    "CI": "C.I.", "DAG": "dag", "DAGs": "dags", "YAML": "yammel", "README": "read me",
+    "Makefile": "make file", "Parquet": "par-kay", "conftest": "conf test",
+}
 
 W, H = 1920, 1080
 BG = (15, 18, 23)
@@ -87,6 +109,7 @@ class Slide:
     hl: list[str] = field(default_factory=list)
     does: str = ""
     fits: str = ""
+    say: str = ""
     items: list[tuple[str, str]] = field(default_factory=list)   # ("bullet"|"code", text)
 
 
@@ -96,6 +119,7 @@ class Section:
     kind: str = "files"
     stages: list[str] = field(default_factory=list)
     tree: list[str] = field(default_factory=list)
+    say: str = ""                 # narration for the section's "you are here" map
     slides: list[Slide] = field(default_factory=list)
 
 
@@ -132,6 +156,8 @@ def parse(text: str) -> list[Section]:
         elif line.startswith("stage:") and slide is None:
             v = line[6:].strip()
             sec.stages = [] if v == "none" else [s.strip() for s in v.split(",")]
+        elif line.startswith("say:") and slide is None:
+            sec.say = line[4:].strip()
         elif slide is None:
             continue
         elif line.startswith("hl:"):
@@ -140,10 +166,12 @@ def parse(text: str) -> list[Section]:
             slide.does, last = line[5:].strip(), "does"
         elif line.startswith("Fits:"):
             slide.fits, last = line[5:].strip(), "fits"
+        elif line.startswith("Say:"):
+            slide.say, last = line[4:].strip(), "say"
         elif line.startswith("- "):
             slide.items.append(("bullet", line[2:].strip()))
             last = "bullet"
-        elif line.strip() and last in ("does", "fits"):
+        elif line.strip() and last in ("does", "fits", "say"):
             setattr(slide, last, getattr(slide, last) + " " + line.strip())
         elif line.strip() and last == "bullet":
             k, t = slide.items[-1]
@@ -183,7 +211,11 @@ def check(sections: list[Section]) -> None:
         for _, _, p in tree_paths(sec.tree):
             if not exists(p):
                 errors.append(f"{sec.title}: tree path not in repo: {p}")
+        if has_intro(sec) and not sec.say:
+            errors.append(f"{sec.title}: no `say:` narration for the section map")
         for sl in sec.slides:
+            if not sl.say:
+                errors.append(f"{sec.title} / {sl.title}: no `Say:` narration")
             for h in sl.hl:
                 if h.rstrip("/") not in paths:
                     errors.append(f"{sec.title} / {sl.title}: highlight not in tree: {h}")
@@ -499,37 +531,102 @@ def words(sl: Slide) -> int:
     return len(" ".join([sl.does, sl.fits] + [t for k, t in sl.items if k == "bullet"]).split())
 
 
-def seconds(kind: str, sl: Slide | None) -> float:
-    """Time on screen: about 3 s to take in the slide, then caption words at 3 per s."""
+def read_seconds(kind: str, sl: Slide | None) -> float:
+    """Minimum time on screen: about 3 s to take in the slide, then caption words at 3 per s."""
     if sl is None:                     # section "you are here" map
         return 2.5
     if kind == "title":
         return 6.0
-    return round(max(6.0, 3.0 + words(sl) / 3.0), 1)
+    return max(6.0, 3.0 + words(sl) / 3.0)
+
+
+def has_intro(sec: Section) -> bool:
+    return sec.kind == "files" or (sec.kind == "text" and bool(sec.stages))
+
+
+# --------------------------------------------------------------------------- narration
+def spoken(text: str) -> str:
+    """Script text -> what Piper should read: file suffixes and acronyms spelled out."""
+    text = re.sub(r"\.py\b", " dot pie", text)
+    text = re.sub(r"\.sql\b", " dot sequel", text)
+    text = text.replace("/", " slash ")
+    for k, v in SAY_AS.items():
+        text = re.sub(rf"(?<![\w-]){re.escape(k)}(?![\w-])", v, text)
+    return text
+
+
+def voice_model() -> Path:
+    d = BUILD / "voices"
+    d.mkdir(parents=True, exist_ok=True)
+    model = d / f"{VOICE}.onnx"
+    for f in (model, d / f"{VOICE}.onnx.json"):
+        if not f.exists():
+            print(f"downloading voice {f.name} ...")
+            tmp = f.with_suffix(f.suffix + ".part")
+            urllib.request.urlretrieve(VOICE_URL.format(rev=VOICE_REV, name=f.name), tmp)
+            tmp.rename(f)
+    return model
+
+
+def synthesize(texts: list[str]) -> list[Path]:
+    """One WAV per narration line, cached by text so re-renders only redo changed lines."""
+    model = voice_model()
+    cache = BUILD / "tts"
+    cache.mkdir(parents=True, exist_ok=True)
+    out = []
+    for text in texts:
+        key = hashlib.sha256(f"{VOICE}|{LENGTH_SCALE}|{text}".encode()).hexdigest()[:16]
+        wav = cache / f"{key}.wav"
+        if not wav.exists():
+            subprocess.run([sys.executable, "-m", "piper", "-m", str(model), "-f", str(wav),
+                            "--length-scale", LENGTH_SCALE, "--sentence-silence", "0.25"],
+                           input=spoken(text), text=True, check=True, capture_output=True)
+        out.append(wav)
+    return out
+
+
+def wav_seconds(p: Path) -> float:
+    with wave.open(str(p)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+def narration_track(clips: list[Path], durations: list[float], out: Path) -> None:
+    """Lay each clip at LEAD seconds into its slide; silence elsewhere."""
+    with wave.open(str(clips[0])) as w:
+        params = w.getparams()
+    rate, width = params.framerate, params.sampwidth * params.nchannels
+    with wave.open(str(out), "wb") as dst:
+        dst.setparams(params)
+        for clip, dur in zip(clips, durations):
+            with wave.open(str(clip)) as src:
+                frames = src.readframes(src.getnframes())
+            total = round(dur * rate)
+            lead = round(LEAD * rate)
+            pad = max(0, total - lead - len(frames) // width)
+            dst.writeframes(b"\0" * lead * width + frames + b"\0" * pad * width)
 
 
 # --------------------------------------------------------------------------- main
 def plan(sections: list[Section]):
-    """Ordered list of (renderer args, seconds)."""
+    """Ordered list of (renderer args, minimum seconds, narration)."""
     out = []
     nsec = len(sections)
     for i, sec in enumerate(sections, 1):
-        if sec.kind == "files" or (sec.kind == "text" and sec.stages):
-            out.append((("intro", sec, None, i, nsec), seconds(sec.kind, None)))
+        if has_intro(sec):
+            out.append((("intro", sec, None, i, nsec), read_seconds(sec.kind, None), sec.say))
         for sl in sec.slides:
-            out.append(((sec.kind, sec, sl, i, nsec), seconds(sec.kind, sl)))
+            out.append(((sec.kind, sec, sl, i, nsec), read_seconds(sec.kind, sl), sl.say))
     return out
 
 
-def render(sections, outdir: Path) -> list[tuple[Path, float]]:
+def render(items, durations: list[float], outdir: Path) -> list[Path]:
     if outdir.exists():
         shutil.rmtree(outdir)
     outdir.mkdir(parents=True)
-    items = plan(sections)
-    total_t = sum(s for _, s in items)
+    total_t = sum(durations)
     t = 0.0
     frames = []
-    for n, ((kind, sec, sl, i, nsec), secs) in enumerate(items, 1):
+    for n, ((kind, sec, sl, i, nsec), secs) in enumerate(zip([a for a, _, _ in items], durations), 1):
         t += secs
         prog = t / total_t
         if kind == "intro":
@@ -546,34 +643,51 @@ def render(sections, outdir: Path) -> list[tuple[Path, float]]:
             im = slide_files(sec, sl, i, nsec, prog)
         p = outdir / f"{n:03d}.png"
         im.save(p, optimize=False)
-        frames.append((p, secs))
+        frames.append(p)
     return frames
 
 
-def assemble(frames: list[tuple[Path, float]], out: Path) -> None:
-    lst = BUILD / "frames.txt"
+def assemble(frames: list[Path], durations: list[float], audio: Path | None, out: Path) -> None:
+    lst = frames[0].parent / "frames.txt"
     with lst.open("w") as fh:
-        for p, s in frames:
+        for p, s in zip(frames, durations):
             fh.write(f"file '{p.name}'\nduration {s}\n")
-        fh.write(f"file '{frames[-1][0].name}'\n")   # concat demuxer needs the last frame repeated
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-                    "-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", "20",
-                    "-tune", "stillimage", "-movflags", "+faststart", "-an", str(out)],
-                   check=True, cwd=BUILD)
+        fh.write(f"file '{frames[-1].name}'\n")   # concat demuxer needs the last frame repeated
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst)]
+    if audio:
+        cmd += ["-i", str(audio), "-c:a", "aac", "-b:a", "96k", "-ac", "1"]
+    else:
+        cmd += ["-an"]
+    cmd += ["-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", "20",
+            "-tune", "stillimage", "-movflags", "+faststart", "-shortest", str(out)]
+    subprocess.run(cmd, check=True, cwd=lst.parent)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--slides", action="store_true", help="render PNG slides only")
+    ap.add_argument("--no-voice", action="store_true", help="captions only, no narration")
     args = ap.parse_args()
     sections = parse(SCRIPT.read_text())
     check(sections)
-    frames = render(sections, BUILD)
-    total = sum(s for _, s in frames)
+    items = plan(sections)
+    durations = [m for _, m, _ in items]
+    clips = None
+    if not (args.no_voice or args.slides):
+        clips = synthesize([say for _, _, say in items])
+        durations = [max(m, LEAD + wav_seconds(c) + TAIL) for m, c in zip(durations, clips)]
+    durations = [round(d, 2) for d in durations]
+    frames = render(items, durations, BUILD / "slides")
+    total = sum(durations)
     print(f"{len(frames)} slides, {total:.0f} s ({total / 60:.1f} min) -> {BUILD}")
-    if not args.slides:
-        assemble(frames, OUT)
-        print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size / 1e6:.1f} MB)")
+    if args.slides:
+        return
+    audio = None
+    if clips:
+        audio = BUILD / "narration.wav"
+        narration_track(clips, durations, audio)
+    assemble(frames, durations, audio, OUT)
+    print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

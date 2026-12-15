@@ -5,7 +5,8 @@
 select
     substr(usage_start_time, 1, 10)
         || '|' || project.id || '|' || sku.id
-        || '|' || coalesce(resource.name, '')                 as line_id,
+        || '|' || coalesce(resource.name, '')
+        || '|' || invoice.month                               as line_id,
     billing_account_id,
     project.id                                                 as project_id,
     service.id                                                 as service_id,

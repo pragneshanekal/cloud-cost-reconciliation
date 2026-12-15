@@ -20,7 +20,8 @@ joined as (
         coalesce(inv.invoice_month, platform.invoice_month) as invoice_month,
         inv.invoice_id,
         inv.invoice_amount,
-        round(platform.platform_cost, 2)                    as platform_billed_cost
+        round(platform.platform_cost, 2)                    as platform_billed_cost,
+        platform.platform_cost                              as platform_cost_exact
     from inv
     full outer join platform
       on platform.provider_name = inv.provider_name
@@ -35,6 +36,8 @@ select
     j.platform_billed_cost - j.invoice_amount              as difference,
     round(n.naive_total, 2)                                as naive_total,
     round(n.naive_total, 2) - j.invoice_amount             as naive_difference,
+    -- the double count itself: naive minus platform before any rounding
+    round(n.naive_total - j.platform_cost_exact, 2)        as naive_double_count,
     case
         when j.invoice_amount is null then 'not yet invoiced'
         when j.platform_billed_cost is null then 'no platform data'

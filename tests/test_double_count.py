@@ -80,7 +80,7 @@ def test_reported_double_count_matches_raw(con):
     # and be zero for AWS. Fails if the mart's naive number is computed differently
     # (e.g. grouped by usage month, so month-end timing leaks in) or the mart is stale.
     mart = {(p, m): d for p, m, d in con.execute("""
-        select provider_name, strftime(invoice_month, '%Y-%m'), naive_difference
+        select provider_name, strftime(invoice_month, '%Y-%m'), naive_double_count
         from marts.rpt_invoice_reconciliation where invoice_amount is not null
     """).fetchall()}
     raw_dup = dict(con.execute("""
@@ -91,7 +91,9 @@ def test_reported_double_count_matches_raw(con):
         where cost_type = 'adjustment' and adjustment_info.id in (select id from ids)
         group by 1
     """).fetchall())
-    assert {m for (_, m) in mart} == set(raw_dup)
+    # every invoiced month must have its duplicated credits (raw also holds lines for the
+    # not-yet-invoiced 2027-01, from late-arriving Dec 31 usage)
+    assert {m for (_, m) in mart} <= set(raw_dup)
     for (provider, m), diff in mart.items():
         expected = raw_dup[m] if provider == "Google Cloud" else 0
         assert diff == expected, f"{provider} {m}: mart naive error {diff} vs raw {expected}"

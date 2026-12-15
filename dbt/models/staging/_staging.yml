@@ -4,7 +4,7 @@ models:
   - name: stg_gcp_billing
     columns:
       - name: line_id
-        description: day | project | sku | resource. Unique per export row.
+        description: day | project | sku | resource | invoice month. Unique per export row (credit summary lines for one day can be split across invoice months).
         data_tests:
           # Fails when a usage day is loaded twice (append instead of replace) or
           # the export itself repeats a row; nested credits would then fan out too.

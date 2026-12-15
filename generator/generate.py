@@ -356,17 +356,21 @@ def gen_gcp(rng, resources, cost) -> tuple[dict[date, list[dict]], dict]:
             if c <= 0:
                 continue
             sid, sku, sku_desc, unit, price, *_ = GCP_SERVICES[r.service]
+            inv_month = m
+            late = is_last_day(d) and rng.random() < GCP_LATE_ARRIVAL_P
+            if late:
+                inv_month = next_month(m)
             credits = []
             for cid, (name, ctype, svcs, rate, months) in GCP_CREDIT_PROGRAMS.items():
                 if r.service in svcs and m in months:
                     amt = -int(round(c * rate))
                     credits.append({"name": name, "amount": amt / MICRO, "full_name": name,
                                     "id": cid, "type": ctype})
-                    mirrors[(r.scope, r.service, cid)] = mirrors.get((r.scope, r.service, cid), 0) + amt
+                    # the separate summary line is per invoice month, like the rows it repeats
+                    key = (r.scope, r.service, cid, inv_month)
+                    mirrors[key] = mirrors.get(key, 0) + amt
                     nested_total += amt
-            inv_month = m
-            if is_last_day(d) and rng.random() < GCP_LATE_ARRIVAL_P:
-                inv_month = next_month(m)
+            if late:
                 late_by_month[m] = late_by_month.get(m, 0) + c + sum(int(round(x["amount"] * MICRO)) for x in credits)
             net = c + sum(int(round(x["amount"] * MICRO)) for x in credits)
             invoice_totals[inv_month] = invoice_totals.get(inv_month, 0) + net
@@ -390,7 +394,7 @@ def gen_gcp(rng, resources, cost) -> tuple[dict[date, list[dict]], dict]:
                 "adjustment_info": None,
             })
         # Separate credit summary lines that MIRROR the nested credits (the trap).
-        for (proj, svc, cid), amt in sorted(mirrors.items()):
+        for (proj, svc, cid, inv_m), amt in sorted(mirrors.items()):
             name, ctype, *_ = GCP_CREDIT_PROGRAMS[cid]
             sid, *_ = GCP_SERVICES[svc]
             rows.append({
@@ -407,7 +411,7 @@ def gen_gcp(rng, resources, cost) -> tuple[dict[date, list[dict]], dict]:
                 "currency": "USD",
                 "usage": {"amount": 0.0, "unit": unit},
                 "credits": [],
-                "invoice": {"month": m.replace("-", "")},
+                "invoice": {"month": inv_m.replace("-", "")},
                 "cost_type": "adjustment",
                 "adjustment_info": {"id": cid, "description": f"Credit line: {name}",
                                     "mode": "AUTOMATIC", "type": ctype},

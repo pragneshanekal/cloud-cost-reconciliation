@@ -4,7 +4,7 @@ title: Cloud cost reconciliation
 
 ```sql months
 select provider_name, invoice_month, invoice_amount, platform_billed_cost, difference,
-       naive_total, naive_difference, status
+       naive_total, naive_difference, naive_double_count, status
 from warehouse.invoice_reconciliation
 where invoice_amount is not null
 order by invoice_month, provider_name
@@ -14,7 +14,7 @@ order by invoice_month, provider_name
 select
   sum(invoice_amount)                         as invoiced,
   sum(abs(difference))                        as abs_difference,
-  sum(abs(naive_difference))                  as naive_error,
+  sum(abs(naive_double_count))                as naive_error,
   sum(case when status = 'tied' then 1 else 0 end) || ' of ' || count(*) as tied
 from ${months}
 ```

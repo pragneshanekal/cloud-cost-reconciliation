@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Landing tables loaded by pipeline/ingest.py (billing exports replaced per usage day).
+    tables:
+      - name: aws_cur
+        description: AWS Cost and Usage Report 2.0 line items.
+      - name: gcp_billing
+        description: GCP BigQuery billing export rows (nested credits + separate credit lines).
+      - name: invoices
+        description: Monthly provider invoices. Source of truth for the tie-out.
+      - name: legacy_cost_by_team
+        description: Legacy cost tool (CloudZero-style) export, team x month.
+      - name: bets_daily
+      - name: budgets

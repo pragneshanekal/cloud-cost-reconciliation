@@ -1,0 +1,30 @@
+name: cloud_cost
+version: "1.0.0"
+profile: cloud_cost
+config-version: 2
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  cloud_cost:
+    +materialized: table
+    staging:
+      +schema: staging
+    intermediate:
+      +schema: intermediate
+    focus:
+      +schema: focus
+    marts:
+      +schema: marts
+
+seeds:
+  cloud_cost:
+    +schema: reference
+
+flags:
+  send_anonymous_usage_stats: false

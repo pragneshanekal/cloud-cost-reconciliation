@@ -1,0 +1,8 @@
+cloud_cost:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # DuckDB stands in for Snowflake. WAREHOUSE_PATH lets tests/Airflow point at another file.
+      path: "{{ env_var('WAREHOUSE_PATH', '../data/warehouse.duckdb') }}"
+      threads: 4

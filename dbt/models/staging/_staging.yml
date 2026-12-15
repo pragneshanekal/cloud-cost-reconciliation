@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: stg_gcp_billing
+    columns:
+      - name: line_id
+        description: day | project | sku | resource. Unique per export row.
+        data_tests:
+          # Fails when a usage day is loaded twice (append instead of replace) or
+          # the export itself repeats a row; nested credits would then fan out too.
+          - unique
+  - name: stg_aws_cur
+    columns:
+      - name: line_id
+        data_tests:
+          # Fails when a usage day is loaded twice (append instead of replace).
+          - unique

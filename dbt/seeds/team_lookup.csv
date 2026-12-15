@@ -1,0 +1,12 @@
+lookup_value,team,rule
+sportsbook,sportsbook,canonical
+trading,trading,canonical
+payments,payments,canonical
+identity,identity,canonical
+data-platform,data-platform,canonical
+growth,growth,canonical
+sports-book,sportsbook,alias
+pmts,payments,alias
+idp,identity,alias
+dataplatform,data-platform,alias
+mktg-growth,growth,alias

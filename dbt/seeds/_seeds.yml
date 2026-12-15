@@ -1,0 +1,16 @@
+version: 2
+
+seeds:
+  - name: team_lookup
+    columns:
+      - name: lookup_value
+        data_tests:
+          # Fails when an alias is listed twice: the allocation join would duplicate cost.
+          - unique
+      - name: team
+        data_tests:
+          # Fails when an alias points to a team that does not exist.
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: team

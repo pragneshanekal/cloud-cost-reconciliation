@@ -141,3 +141,82 @@ uniqueness and the pass 1 fixes held. Five findings, all reproduced by the autho
   picked up at month close (which now reloads every relevant day), not by the daily DAG.
 - `available_days()` listed AWS partitions only. Changed to the union of both providers
   in ac1248d.
+
+## Pass 3 — 2026-12-15 — whole repo (before deploy)
+
+Fresh reviewer, private clone, whole repo including dashboards, CI and README claims.
+17 check commands (about 35 queries/assertions): build and both test suites, a
+ground-truth allocation comparison (0 mismatches over 3,500 resources), layer totals
+(6,682,088.749921 at every layer), page SQL over the Parquet exports, five mutation
+builds and an Airflow sandbox run. Five findings, all reproduced by the author.
+
+### F-3.1  Legacy parity test failed every build while a month was in progress  (high)
+- **Where:** `dbt/tests/assert_legacy_parity_fully_explained.sql:6-8`, `dbt/models/marts/rpt_legacy_parity.sql:15-17` (grid = every month in the legacy export)
+- **Failure scenario:** On 2026-12-03 the warehouse holds usage through 2026-12-02 while
+  the legacy export already covers December. The parity test compared two days of
+  platform cost with a full legacy month, so `dbt_build` failed in the month-close DAG
+  (3 tries) and November, which ties to the cent, never published. Every daily run
+  failed the same way. The Airflow tests missed it because their warehouse already
+  held all of December.
+- **Check:** fresh warehouse with `load_reference` + every usage day ≤ 2026-12-02, then `dbt build --exclude tag:month_close`
+- **Before fix:** `FAIL 7 assert_legacy_parity_fully_explained` (`PASS=31 ERROR=1 SKIP=1`); the new Airflow test (close on 2026-12-03 with that warehouse): `1 failed`
+- **After fix:** `PASS=33 ERROR=0`; parity covers 2026-10 and 2026-11 only (December is in progress); the Airflow test passes and `published/2026-11` is written
+- **Fix commit:** 0937111 (parity covers only months whose usage days are all loaded)
+- **Now guarded by:** `airflow/tests/test_dags.py::test_month_close_on_the_3rd_with_the_next_month_in_progress`
+
+### F-3.2  Bridge amounts were stored at cents, hiding sub-cent residuals  (medium)
+- **Where:** `dbt/models/marts/rpt_reconciliation_bridge.sql:36-56` (UNION with the cents-precision invoice made `amount` DECIMAL(38,2))
+- **Failure scenario:** (a) the displayed GCP December bridge did not add up (naive
+  827,462.16 + 77,893.89 = 905,356.05 vs platform 905,356.04); (b) a FOCUS-vs-bridge gap
+  under half a cent was rounded to 0.00 before the test and the gate read it. The landing
+  page also showed two different double-count totals (268,689.11 vs 268,689.10).
+- **Check:** (a) `sum(amount_usd) filter (step_order in (1,2)) - max(amount_usd) filter (step_order=3)` per provider-month; (b) warehouse copy, add 0.004 to one GCP November FOCUS row, `dbt build --select rpt_reconciliation_bridge rpt_invoice_reconciliation`, then `check_month_close(2026-11)`
+- **Before fix:** `amount` type `DECIMAL(38,2)`; (a) `('Google Cloud', 2026-12-01, 0.01)`; (b) `PASS assert_bridge_explains_every_dollar`, stored residual `0.00`, gate passed
+- **After fix:** `amount` type `DECIMAL(38,6)`; (a) 0.00 for every provider-month (a computed "Rounding to cents" line of −0.01 for GCP December); (b) `FAIL 1 assert_bridge_explains_every_dollar`, residual `0.004000`, gate raised `bridge residual 'Unexplained: FOCUS vs bridge steps' = 0.004000`
+- **Fix commit:** 098068c (landing table now shows the same `naive_double_count` as the headline)
+- **Now guarded by:** `assert_bridge_explains_every_dollar` and the gate, now on full-precision residuals
+
+### F-3.3  A legacy team unknown to our seed fell out of the parity comparison  (medium)
+- **Where:** `dbt/models/marts/rpt_legacy_parity.sql:10-20, 64-69` (grid = seed teams + Unallocated; legacy rows left-joined onto it)
+- **Failure scenario:** the legacy tool adds a bucket (e.g. "Shared", $25,000 in November);
+  it was dropped, unexplained stayed $0.00, and the parity page under-reported legacy cost.
+- **Check:** warehouse copy, `insert into raw.legacy_cost_by_team values ('2026-11','Shared',25000.00)`, `dbt build --select stg_legacy_cost_by_team+`, then raw vs mart legacy totals and `sum(abs(unexplained))`
+- **Before fix:** `PASS assert_legacy_parity_fully_explained`; `(2390643.97, 2365643.97, 0.00)`
+- **After fix:** `FAIL 1 assert_legacy_parity_fully_explained`; `(2390643.97, 2390643.97, 25000.00)`
+- **Fix commit:** 03efbcb
+- **Now guarded by:** `assert_legacy_parity_fully_explained`
+
+### F-3.4  Gate passed a month with one provider's data and invoice both missing  (low)
+- **Where:** `pipeline/gate.py:186-200` (checked only the providers present)
+- **Failure scenario:** neither the GCP November export nor the GCP November invoice
+  arrived; the gate returned success with AWS only.
+- **Check:** warehouse copy, `delete from raw.gcp_billing where invoice.month='202611'`, `delete from raw.invoices where provider='GCP' and invoice_month='2026-11'`, rebuild, `check_month_close(2026-11-01)`
+- **Before fix:** `gate PASSED {'month': '2026-11', 'providers': [{'provider': 'AWS', 'invoice': '1388356.61', 'platform': '1388356.61'}]}`
+- **After fix:** `ReconciliationGateError: Month close 2026-11 blocked: - Google Cloud: no invoice and no billing data for 2026-11`
+- **Fix commit:** 8dd3f05
+- **Now guarded by:** `tests/test_month_close_gate.py::test_provider_missing_entirely_fails_the_gate`
+
+### F-3.5  Dashboard export was not blocked by a failed reconciliation  (low)
+- **Where:** `pipeline/export_marts.py` (exported whatever the warehouse held); `Makefile` `dashboards` target
+- **Failure scenario:** with the GCP November invoice one cent off, `dbt build` failed but
+  `make dashboards` still exported and built a site showing the mismatched month; only
+  the order of CI steps kept it from deploying.
+- **Check:** warehouse copy, GCP November invoice + 0.01, `dbt build`, then `python -m pipeline.export_marts --db <copy> --out <dir>`
+- **Before fix:** dbt `FAIL 1 assert_invoice_tie_out`, `FAIL 1 assert_bridge_explains_every_dollar`; export `exit=0`, Parquet contains the `mismatch` row
+- **After fix:** export `exit=1`: `Google Cloud: invoice 781321.77 vs platform 781321.76 (difference -0.01, mismatch)`; nothing written
+- **Fix commit:** 78b1df8 (export runs the month-close gate for every invoiced month first)
+- **Now guarded by:** `tests/test_export_gate.py`
+
+### Rejected
+- None.
+
+### Unverified suspicions (no failing check, not findings)
+- The broken-invoice Airflow test anchors on today's invoice value (781321.76); an
+  assertion guards the fixture, so a data change fails loudly rather than passing.
+- `test_generator_determinism` asserts more than 180 files (190 today): a sanity floor
+  against an empty output, not a value the test checks.
+- The $312.40 GCP billing correction (a positive adjustment) is counted under the parity
+  cause "Credits & refunds". Labelling only; the parity page now says this cause also
+  carries standalone corrections.
+- Late rows re-delivered in a later day's folder would duplicate across partitions
+  (de-duplication is by folder date). The generator cannot produce this.

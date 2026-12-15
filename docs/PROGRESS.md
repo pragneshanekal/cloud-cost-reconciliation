@@ -7,7 +7,7 @@
 - [x] 4. Airflow DAG + month-close gate
 - [x] 5. Review pass 1 → fix → verify → REVIEW_LOG.md (pass 1: 3 findings; pass 2: 5 findings)
 - [x] 6. Evidence.dev pages + GitHub Actions → Netlify (deploy step skips cleanly: no Netlify secrets set)
-- [ ] 7. Final review pass → deploy
+- [x] 7. Final review pass (pass 3: 5 findings, all fixed) → README → CI green. Deploy step ready; skipped until Netlify secrets are added
 
 ## Decisions
 
@@ -75,6 +75,14 @@
   `NETLIFY_SITE_ID` are set; neither is configured, so CI builds the site, uploads
   it as the `evidence-site` artifact, and prints a notice instead of deploying.
 
+- **Legacy parity covers fully loaded months only** (F-3.1); legacy-only buckets stay
+  in the grid as unexplained (F-3.3).
+- **Bridge amounts at full precision** with a computed display-rounding line (F-3.2).
+- **The gate expects both providers** every month (F-3.4); **the dashboard export runs
+  the gate** for every invoiced month and refuses otherwise (F-3.5).
+- **Dashboards have no dropdown filters**, so every section is prerendered with data;
+  CI prints each page's prerendered text and fails on a query error (`scripts/check_site.py`).
+
 ## Evidence log
 
 - `airflow dags test cloud_cost_daily 2026-11-30` → success (ingest + dbt build, 31 nodes pass).
@@ -87,3 +95,8 @@
   `assert_focus_total_equals_source`; a duplicated alias in `team_lookup.csv` fails
   `unique_team_lookup_lookup_value`; removing the DELETE in `load_day` fails both
   re-run tests.
+- Review passes 1–3: 3 + 5 + 5 findings, each reproduced before fixing and re-checked
+  after; details and fix SHAs in `REVIEW_LOG.md`.
+- Final local run: `make all` → dbt PASS=35, pytest 13 passed; `make test-airflow` → 7 passed.
+- CI (GitHub Actions): make all, Airflow tests, strict Evidence build + page smoke check;
+  Netlify deploy skipped with a notice because the secrets are not configured.

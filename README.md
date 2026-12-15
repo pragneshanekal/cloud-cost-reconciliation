@@ -83,7 +83,7 @@ flowchart LR
     M["cloud_cost_month_close<br/>reload → dbt → GATE → publish"]
   end
   MARTS -. gate reads .-> M
-  MARTS --> EXP["Parquet export"] --> EV["Evidence.dev site<br/>(Netlify via GitHub Actions)"]
+  MARTS --> EXP["Parquet export<br/>(refuses unless every invoiced month passes the gate)"] --> EV["Evidence.dev site<br/>(Netlify via GitHub Actions)"]
 ```
 
 - **Staging** (`dbt/models/staging`): typed, renamed, tags pulled out of the AWS
@@ -116,7 +116,10 @@ DuckDB and a Snowflake implementation.
 | Rounding | Reports cents per team-month |
 
 The parity mart recomputes what the legacy tool *should* report from platform data.
-`unexplained` = legacy export − that expectation, and it must be $0.00.
+`unexplained` = legacy export − that expectation, and it must be $0.00. Only months
+whose usage days are all loaded are compared; a month in progress cannot match a
+legacy number for the whole month. A legacy bucket we have no team for stays in the
+comparison as unexplained.
 
 ## Run it
 
@@ -201,19 +204,20 @@ to the test in the code.
 | `…::test_platform_model_ties_to_invoices` | FOCUS keeps repeated credit lines, drops nested credits or groups GCP by usage month |
 | `…::test_reported_double_count_matches_raw` | the mart's reported double count differs from the raw duplicated-credit total for any month |
 | `tests/test_rerun_safety.py` (2 tests) | ingest appends instead of replacing a day (rows/totals change on re-run), at the raw layer and end to end through dbt |
-| `tests/test_month_close_gate.py` (3 tests) | the gate passes a month whose invoice is off by $0.01, or one with a missing invoice, or blocks a month that ties |
+| `tests/test_month_close_gate.py` (4 tests) | the gate passes a month whose invoice is off by $0.01, one with a missing invoice, or one where a provider's data and invoice are both missing; or it blocks a month that ties |
+| `tests/test_export_gate.py` (2 tests) | the dashboard export publishes marts while any invoiced month fails the gate, or refuses a warehouse that ties |
 | `tests/test_generator_determinism.py` | anything unseeded leaks into the generator (two runs differ) |
 | `dbt: assert_invoice_tie_out` | platform ≠ invoice for any provider-month (month-close tag) |
 | `dbt: assert_focus_total_equals_source` | FOCUS total or usage row count ≠ raw landing tables (fan-out, dropped charge types, lost credits) |
 | `dbt: assert_allocated_plus_unallocated_equals_total` | allocation changes the grain or total, or Unallocated disappears |
 | `dbt: assert_gcp_credit_mirrors_match_nested` | a separate GCP credit line is not an exact copy of a nested credit (dropping it would lose money) |
-| `dbt: assert_bridge_explains_every_dollar` | naive + bridge steps ≠ FOCUS total, or platform ≠ invoice |
-| `dbt: assert_legacy_parity_fully_explained` | any team-month legacy difference is not explained by a named cause |
+| `dbt: assert_bridge_explains_every_dollar` | naive + bridge steps ≠ FOCUS total at full precision (e.g. credit lines keyed on usage month), or platform ≠ invoice |
+| `dbt: assert_legacy_parity_fully_explained` | any team-month legacy difference (for fully loaded months) is not explained by a named cause, including a legacy bucket we do not know |
 | `dbt: assert_budget_variance_matches_spend` | the budget mart drops cost (e.g. Unallocated, which has no budget) or uses another cost definition |
 | `dbt: unique` on staging line ids and FOCUS `x_line_id` | a day is loaded twice, or nested credits fan out on a duplicated parent row |
 | `dbt: not_null` / `accepted_values` on FOCUS `ChargeCategory` | either export grows a line type the mapping does not know (AWS Tax, GCP `cost_type` tax, …) |
 | `dbt: unique` / `relationships` on `team_lookup` | a duplicated alias would fan out allocation; an alias maps to a team that does not exist |
-| `airflow/tests/test_dags.py` (6 tests) | the DAG file fails to import; the scheduled daily run loads the wrong day; month close does not publish a tied month, or cannot recover a stale partition holding late rows invoiced in the month; a broken invoice does not fail the gate (or publish still runs, or the gate retries); a re-run daily DAG changes the warehouse |
+| `airflow/tests/test_dags.py` (7 tests) | the DAG file fails to import; the scheduled daily run loads the wrong day; month close does not publish a tied month, cannot run on the 3rd while the next month is in progress, or cannot recover a stale partition holding late rows invoiced in the month; a broken invoice does not fail the gate (or publish still runs, or the gate retries); a re-run daily DAG changes the warehouse |
 
 Independent review: every finding from a fresh reviewer must come with a check
 that failed before the fix. See [`REVIEW_LOG.md`](REVIEW_LOG.md); the dashboard's

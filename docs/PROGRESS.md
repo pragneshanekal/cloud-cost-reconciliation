@@ -9,6 +9,8 @@
 - [x] 6. Evidence.dev pages + GitHub Actions → Netlify (deploy step skips cleanly: no Netlify secrets set)
 - [x] 7. Final review pass (pass 3: 5 findings, all fixed) → README → CI green → deployed by CI to https://cloud-cost-reconciliation.netlify.app (2026-12-15)
 
+- [x] 8. Walkthrough video (`docs/walkthrough/`): 54 captioned slides, 7.1 min, 8 MB, rendered from `script.md` by `render.py` (Pillow + ffmpeg); no narration, since no offline TTS is installed. `render.py` fails if the script names a path that is not in the repo.
+
 ## Decisions
 
 - **Money is generated in integer micro-dollars.** Files carry dollars with ≤6

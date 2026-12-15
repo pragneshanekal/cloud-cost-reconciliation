@@ -15,6 +15,13 @@ layer, and a seeded generator for the cloud accounts.
 | Naive "sum everything" vs invoices | off by **$268,689** — every GCP credit counted twice |
 | Legacy tool vs platform | every team-month difference assigned to a named cause; **$0.00 unexplained** |
 
+## Walkthrough
+
+A 7-minute captioned video tour of the repository: what each file does and where it
+sits in the data flow: [`docs/walkthrough/walkthrough.mp4`](docs/walkthrough/walkthrough.mp4).
+It is rendered from [`docs/walkthrough/script.md`](docs/walkthrough/script.md) by
+`python docs/walkthrough/render.py` (Pillow + ffmpeg).
+
 ## The problem
 
 Finance has two numbers it trusts — the AWS and GCP invoices — and a cost platform
@@ -235,7 +242,7 @@ airflow/dags/       daily + month-close DAGs;  airflow/tests/  DAG tests
 tests/              pytest: double count, re-run safety, gate, determinism
 dashboards/         Evidence.dev pages; sources read Parquet exports of the marts
 scripts/            renders REVIEW_LOG.md into the "What review caught" page
-docs/               build spec and progress log
+docs/               build spec, progress log, walkthrough video and its source
 ```
 
 ## Out of scope

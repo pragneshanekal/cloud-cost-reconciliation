@@ -15,24 +15,21 @@ from warehouse.spend_daily group by 1, 2 order by 1
 ```sql variance
 select team, month, budget, actual_net_cost, variance, variance_pct, forecast_on_15th
 from warehouse.budget_variance
+where team <> 'Unallocated'
 order by month, team
 ```
 
-```sql months
-select distinct strftime(month, '%Y-%m') as m from warehouse.budget_variance order by 1
-```
-
-<Dropdown name=month data={months} value=m defaultValue="2026-12" title=Month />
-
-```sql variance_month
-select * from ${variance} where strftime(month, '%Y-%m') = '${inputs.month.value}'
+```sql latest
+select * from ${variance}
+where month = (select max(month) from ${variance})
 order by actual_net_cost desc
 ```
 
-<BarChart data={variance_month} x=team y={['budget','actual_net_cost']} type=grouped yFmt='$#,##0' title="Budget vs actual" swapXY=true />
+<BarChart data={latest} x=team y={['budget','actual_net_cost']} type=grouped yFmt='$#,##0' title="Budget vs actual, December 2026" swapXY=true />
 
-<DataTable data={variance_month} rows=all>
+<DataTable data={variance} rows=all>
   <Column id=team />
+  <Column id=month fmt='mmm yyyy' />
   <Column id=budget fmt='$#,##0' />
   <Column id=actual_net_cost title=Actual fmt='$#,##0' />
   <Column id=variance fmt='$#,##0' contentType=delta downIsGood=true />
@@ -40,11 +37,23 @@ order by actual_net_cost desc
   <Column id=forecast_on_15th title="Run-rate forecast on the 15th" fmt='$#,##0' />
 </DataTable>
 
+```sql unallocated
+select month, actual_net_cost from warehouse.budget_variance
+where team = 'Unallocated' order by month
+```
+
+Unallocated (untagged) cost has no budget owner:
+
+<DataTable data={unallocated}>
+  <Column id=month fmt='mmm yyyy' />
+  <Column id=actual_net_cost title="Unallocated net cost" fmt='$#,##0' />
+</DataTable>
+
 ```sql run_rate
-select cost_date, team, run_rate_forecast, budget
+select cost_date, team, run_rate_forecast
 from warehouse.run_rate_daily
-where strftime(month, '%Y-%m') = '${inputs.month.value}' and team <> 'Unallocated'
+where month = (select max(month) from warehouse.run_rate_daily) and team <> 'Unallocated'
 order by cost_date
 ```
 
-<LineChart data={run_rate} x=cost_date y=run_rate_forecast series=team yFmt='$#,##0' title="Run-rate forecast of month-end cost (MTD ÷ days elapsed × days in month)" />
+<LineChart data={run_rate} x=cost_date y=run_rate_forecast series=team yFmt='$#,##0' title="December run-rate forecast of month-end cost (MTD ÷ days elapsed × days in month)" />

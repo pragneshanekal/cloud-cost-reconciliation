@@ -25,6 +25,7 @@ dashboards:      ## export marts + review log, build the Evidence site into dash
 	$(PY) -m pipeline.export_marts
 	$(PY) scripts/render_review_page.py
 	cd dashboards && npm run sources && npm run build:strict
+	$(PY) scripts/check_site.py
 
 clean:
 	rm -rf data/raw data/published data/*.duckdb data/*.duckdb.wal dbt/target

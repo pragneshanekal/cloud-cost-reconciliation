@@ -7,13 +7,27 @@
 --   timing               legacy books the last day of a month into the next month
 --   rounding             legacy reports cents per team-month
 -- `unexplained` = legacy export - expected legacy. It must be $0.00.
+-- Months in progress (not every usage day loaded yet) are left out.
 with teams as (
     select team from {{ ref('teams') }}
     union all
     select 'Unallocated'
 ),
+-- Only months the warehouse holds completely (every usage day loaded). A month in
+-- progress cannot match a legacy number that already covers the full month.
+loaded_days as (
+    select distinct x_usage_date as d from {{ ref('fct_cost_allocated') }}
+),
+complete_months as (
+    select date_trunc('month', d) as month
+    from loaded_days
+    group by 1
+    having count(*) = max(extract(day from last_day(d)))
+),
 months as (
-    select distinct month from {{ ref('stg_legacy_cost_by_team') }}
+    select distinct l.month
+    from {{ ref('stg_legacy_cost_by_team') }} as l
+    join complete_months as c on c.month = l.month
 ),
 grid as (
     select t.team, m.month from teams as t cross join months as m

@@ -61,6 +61,30 @@ def test_month_close_publishes_when_invoices_tie(sandbox):
     assert (tmp / "published" / "2026-11" / "_CLOSED.json").exists()
 
 
+def test_month_close_on_the_3rd_with_the_next_month_in_progress(sandbox):
+    # Realistic close: on 2026-12-03 the warehouse holds usage through 2026-12-02 only,
+    # while reference files (legacy export, invoices) may already cover December.
+    # Fails if any check compares a month in progress with full-month numbers (the
+    # dbt build would fail and November would never publish).
+    import sys as _sys
+    from datetime import date
+
+    tmp, env = sandbox
+    _sys.path.insert(0, str(ROOT))
+    from pipeline import ingest
+
+    (tmp / "w.duckdb").unlink()
+    con = ingest.connect(tmp / "w.duckdb")
+    ingest.load_reference(con, tmp / "raw")
+    for d in ingest.available_days(tmp / "raw"):
+        if d <= date(2026, 12, 2):
+            ingest.load_day(con, d, tmp / "raw")
+    con.close()
+    r = dags_test(env, "cloud_cost_month_close", "2026-12-03")
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    assert (tmp / "published" / "2026-11" / "_CLOSED.json").exists()
+
+
 def test_month_close_reloads_late_rows_from_previous_month(sandbox):
     # 2026-10-31 GCP usage partly carries invoice.month 202611. If the warehouse has a
     # stale copy of that partition, closing November must reload it from landing and

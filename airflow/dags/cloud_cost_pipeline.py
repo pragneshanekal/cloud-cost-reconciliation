@@ -112,14 +112,15 @@ def reload_month(params: dict, logical_date, **_) -> int:
     con = _connect()
     try:
         ingest.load_reference(con, raw_path())  # invoices may have been (re)issued
-        days = [d for d in ingest.available_days(raw_path()) if d.replace(day=1) == month]
+        # the month's days + earlier days holding late rows invoiced in this month
+        days = ingest.days_for_invoice_month(raw_path(), month)
         for d in days:
             ingest.load_day(con, d, raw_path())
     finally:
         con.close()
     if not days:
         raise AirflowFailException(f"no landing files for {month:%Y-%m}")
-    log.info("reloaded %d days of %s", len(days), f"{month:%Y-%m}")
+    log.info("reloaded %d days for invoice month %s (%s..%s)", len(days), f"{month:%Y-%m}", days[0], days[-1])
     return len(days)
 
 

@@ -61,6 +61,22 @@ def test_month_close_publishes_when_invoices_tie(sandbox):
     assert (tmp / "published" / "2026-11" / "_CLOSED.json").exists()
 
 
+def test_month_close_reloads_late_rows_from_previous_month(sandbox):
+    # 2026-10-31 GCP usage partly carries invoice.month 202611. If the warehouse has a
+    # stale copy of that partition, closing November must reload it from landing and
+    # publish. Fails if the close only reloads usage days inside the month.
+    import duckdb
+
+    tmp, env = sandbox
+    with duckdb.connect(str(tmp / "w.duckdb")) as c:
+        n = c.execute("""delete from raw.gcp_billing
+                         where _partition_date = '2026-10-31' and invoice.month = '202611'""").fetchone()[0]
+    assert n > 0, "fixture: expected late-arriving rows on 2026-10-31"
+    r = dags_test(env, "cloud_cost_month_close", "2026-12-03")
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    assert (tmp / "published" / "2026-11" / "_CLOSED.json").exists()
+
+
 def test_broken_invoice_fails_gate_and_blocks_publish(sandbox):
     # The GCP November invoice lands one cent higher than the platform. The gate task
     # must fail (without retries), publish must not run, and an alert must be raised.

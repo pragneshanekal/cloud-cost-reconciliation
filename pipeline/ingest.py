@@ -112,7 +112,30 @@ def load_reference(con, raw: Path = DEFAULT_RAW) -> None:
 
 
 def available_days(raw: Path = DEFAULT_RAW) -> list[date]:
-    return sorted(date.fromisoformat(p.name.split("=")[1]) for p in (raw / "aws_cur").glob("usage_date=*"))
+    """Every usage day that has a landing partition for either provider."""
+    days = set()
+    for src in ("aws_cur", "gcp_billing"):
+        days |= {date.fromisoformat(p.name.split("=")[1]) for p in (raw / src).glob("usage_date=*")}
+    return sorted(days)
+
+
+def days_for_invoice_month(raw: Path, month: date) -> list[date]:
+    """Usage days to reload when closing `month`: every day of the month, plus any
+    earlier day whose GCP landing file carries rows invoiced in this month
+    (late-arriving month-end usage). Found by scanning the landing files, not assumed."""
+    month = month.replace(day=1)
+    in_month = [d for d in available_days(raw) if d.replace(day=1) == month]
+    pattern = raw / "gcp_billing" / "usage_date=*" / "part-0.jsonl"
+    con = duckdb.connect()
+    try:
+        late = con.execute(
+            f"select distinct cast(substr(usage_start_time, 1, 10) as date) "
+            f"from {_gcp_reader(pattern)} where invoice.month = ?",
+            [month.strftime("%Y%m")],
+        ).fetchall()
+    finally:
+        con.close()
+    return sorted(set(in_month) | {d for (d,) in late})
 
 
 def load_all(con, raw: Path = DEFAULT_RAW) -> None:

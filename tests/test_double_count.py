@@ -75,16 +75,23 @@ def test_platform_model_ties_to_invoices(con):
 
 
 def test_reported_double_count_matches_raw(con):
-    # The landing page reports the size of the naive error. It must be the raw
-    # duplicated credit total (plus nothing else when grouped by invoice month).
-    # Fails if the mart's naive number is computed differently from the raw export.
-    naive = dict(((p, m), Decimal(t)) for p, m, t in con.execute(NAIVE_MONTHLY).fetchall())
-    platform = dict(((p, m), Decimal(t)) for p, m, t in con.execute(PLATFORM_MONTHLY).fetchall())
-    mirror_by_month = dict(con.execute("""
+    # The dashboards report the naive error from marts.rpt_invoice_reconciliation. It
+    # must equal the duplicated GCP credit total in the raw export, month by month,
+    # and be zero for AWS. Fails if the mart's naive number is computed differently
+    # (e.g. grouped by usage month, so month-end timing leaks in) or the mart is stale.
+    mart = {(p, m): d for p, m, d in con.execute("""
+        select provider_name, strftime(invoice_month, '%Y-%m'), naive_difference
+        from marts.rpt_invoice_reconciliation where invoice_amount is not null
+    """).fetchall()}
+    raw_dup = dict(con.execute("""
         with ids as (select distinct c.id from raw.gcp_billing, unnest(credits) as u(c))
-        select substr(invoice.month,1,4)||'-'||substr(invoice.month,5,2), sum(cast(cost as decimal(38,6)))
-        from raw.gcp_billing where cost_type='adjustment' and adjustment_info.id in (select id from ids)
+        select substr(invoice.month,1,4)||'-'||substr(invoice.month,5,2),
+               round(sum(cast(cost as decimal(38,6))), 2)
+        from raw.gcp_billing
+        where cost_type = 'adjustment' and adjustment_info.id in (select id from ids)
         group by 1
     """).fetchall())
-    for m, mirror in mirror_by_month.items():
-        assert naive[("GCP", m)] - platform[("GCP", m)] == mirror
+    assert {m for (_, m) in mart} == set(raw_dup)
+    for (provider, m), diff in mart.items():
+        expected = raw_dup[m] if provider == "Google Cloud" else 0
+        assert diff == expected, f"{provider} {m}: mart naive error {diff} vs raw {expected}"

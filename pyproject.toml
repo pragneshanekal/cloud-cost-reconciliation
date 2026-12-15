@@ -1,0 +1,16 @@
+[project]
+name = "cloud-cost-reconciliation"
+version = "0.1.0"
+description = "AWS + GCP billing → FOCUS → invoice reconciliation to $0.00, with legacy-tool parity and unit economics"
+requires-python = ">=3.11"
+dependencies = [
+  "duckdb>=1.1",
+  "dbt-duckdb>=1.8",
+  "pyarrow>=16",
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "pytest>=8",
+]
+
+[project.optional-dependencies]
+airflow = ["apache-airflow>=2.10"]

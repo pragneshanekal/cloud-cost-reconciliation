@@ -9,9 +9,13 @@
 -- `unexplained` = legacy export - expected legacy. It must be $0.00.
 -- Months in progress (not every usage day loaded yet) are left out.
 with teams as (
+    -- our teams, Unallocated, and any team only the legacy tool knows (so its cost
+    -- shows up as unexplained instead of silently falling out of the comparison)
     select team from {{ ref('teams') }}
-    union all
+    union
     select 'Unallocated'
+    union
+    select distinct team from {{ ref('stg_legacy_cost_by_team') }}
 ),
 -- Only months the warehouse holds completely (every usage day loaded). A month in
 -- progress cannot match a legacy number that already covers the full month.

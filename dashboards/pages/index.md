@@ -4,7 +4,7 @@ title: Cloud cost reconciliation
 
 ```sql months
 select provider_name, invoice_month, invoice_amount, platform_billed_cost, difference,
-       naive_total, naive_difference, naive_double_count, status
+       naive_total, naive_difference, abs(naive_double_count) as credits_counted_twice, status
 from warehouse.invoice_reconciliation
 where invoice_amount is not null
 order by invoice_month, provider_name
@@ -14,7 +14,7 @@ order by invoice_month, provider_name
 select
   sum(invoice_amount)                         as invoiced,
   sum(abs(difference))                        as abs_difference,
-  sum(abs(naive_double_count))                as naive_error,
+  sum(credits_counted_twice)                  as naive_error,
   sum(case when status = 'tied' then 1 else 0 end) || ' of ' || count(*) as tied
 from ${months}
 ```
@@ -38,7 +38,7 @@ invoice month, because late-arriving month-end usage is invoiced the next month.
   <Column id=invoice_amount title=Invoice fmt='$#,##0.00' />
   <Column id=platform_billed_cost title=Platform fmt='$#,##0.00' />
   <Column id=difference title=Difference fmt='$#,##0.00' contentType=colorscale />
-  <Column id=naive_double_count title="Naive double count" fmt='$#,##0.00' />
+  <Column id=credits_counted_twice title="Credits counted twice (naive)" fmt='$#,##0.00' />
   <Column id=status title=Status />
 </DataTable>
 

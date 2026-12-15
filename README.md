@@ -50,8 +50,13 @@ line equals its nested counterpart for the same day, project, service and credit
 so dropping the lines can never lose real money.
 
 The second trap is timing: GCP usage from the last day of a month can arrive late
-and carry the next `invoice.month`. Invoices are reconciled by invoice month;
-team, budget and unit-economics views use the usage date.
+and carry the next `invoice.month` (so do the credit lines that repeat it).
+Invoices are reconciled by invoice month; team, budget and unit-economics views
+use the usage date.
+
+The "naive" number has one definition everywhere: every line plus every nested
+credit, grouped by invoice month like the invoice. Its gap to the invoice is the
+double count and nothing else.
 
 ## Architecture
 
@@ -163,12 +168,20 @@ Dashboards:
 (cd dashboards && npm ci) && make dashboards
 ```
 
+`make dashboards` exports the marts to Parquet, renders `REVIEW_LOG.md` into a page
+and runs a strict Evidence build into `dashboards/build`. The site reads the Parquet
+snapshot, not the warehouse file (Evidence's DuckDB driver is an older major
+version than the pipeline's). Evidence's in-browser DuckDB downloads its Parquet
+extension from extensions.duckdb.org, so the build needs that host reachable.
+
 ## Airflow
 
-- **`cloud_cost_daily`:** `ingest_day` deletes and re-inserts that usage day's
-  partition in one transaction, then `dbt_build` rebuilds the models. Re-running a
-  day changes nothing.
-- **`cloud_cost_month_close`:** `reload_month` (days + invoices) → `dbt_build` →
+- **`cloud_cost_daily`:** a data-interval timetable, so the run that fires at
+  D+1 00:00 loads usage day D (the day that ended). `ingest_day` deletes and
+  re-inserts that day's partition in one transaction, then `dbt_build` rebuilds the
+  models. Re-running a day changes nothing.
+- **`cloud_cost_month_close`:** `reload_month` (invoices, every day of the month,
+  and any earlier day whose GCP file holds rows invoiced in this month) → `dbt_build` →
   `reconciliation_gate` → `publish`. The gate raises `AirflowFailException` with
   retries off when any invoice of the month does not tie to the cent, an invoice
   is missing, or the bridge has a residual. A mismatch is permanent, so retrying
@@ -186,7 +199,7 @@ to the test in the code.
 | `tests/test_double_count.py::test_raw_gcp_export_contains_duplicated_credits` | the trap is absent from raw data (nothing to de-duplicate) |
 | `…::test_naive_model_fails_the_double_count_check` | the tie-out check cannot detect the double count (the naive model must fail it) |
 | `…::test_platform_model_ties_to_invoices` | FOCUS keeps repeated credit lines, drops nested credits or groups GCP by usage month |
-| `…::test_reported_double_count_matches_raw` | the reported naive error is not the raw duplicated-credit total |
+| `…::test_reported_double_count_matches_raw` | the mart's reported double count differs from the raw duplicated-credit total for any month |
 | `tests/test_rerun_safety.py` (2 tests) | ingest appends instead of replacing a day (rows/totals change on re-run), at the raw layer and end to end through dbt |
 | `tests/test_month_close_gate.py` (3 tests) | the gate passes a month whose invoice is off by $0.01, or one with a missing invoice, or blocks a month that ties |
 | `tests/test_generator_determinism.py` | anything unseeded leaks into the generator (two runs differ) |
@@ -197,9 +210,10 @@ to the test in the code.
 | `dbt: assert_bridge_explains_every_dollar` | naive + bridge steps ≠ FOCUS total, or platform ≠ invoice |
 | `dbt: assert_legacy_parity_fully_explained` | any team-month legacy difference is not explained by a named cause |
 | `dbt: assert_budget_variance_matches_spend` | the budget mart drops cost (e.g. Unallocated, which has no budget) or uses another cost definition |
-| `dbt: unique` on staging line ids | a day is loaded twice |
+| `dbt: unique` on staging line ids and FOCUS `x_line_id` | a day is loaded twice, or nested credits fan out on a duplicated parent row |
+| `dbt: not_null` / `accepted_values` on FOCUS `ChargeCategory` | either export grows a line type the mapping does not know (AWS Tax, GCP `cost_type` tax, …) |
 | `dbt: unique` / `relationships` on `team_lookup` | a duplicated alias would fan out allocation; an alias maps to a team that does not exist |
-| `airflow/tests/test_dags.py` (4 tests) | the DAG file fails to import, month close does not publish a tied month, a broken invoice does not fail the gate (or publish still runs, or the gate retries), or a re-run daily DAG changes the warehouse |
+| `airflow/tests/test_dags.py` (6 tests) | the DAG file fails to import; the scheduled daily run loads the wrong day; month close does not publish a tied month, or cannot recover a stale partition holding late rows invoiced in the month; a broken invoice does not fail the gate (or publish still runs, or the gate retries); a re-run daily DAG changes the warehouse |
 
 Independent review: every finding from a fresh reviewer must come with a check
 that failed before the fix. See [`REVIEW_LOG.md`](REVIEW_LOG.md); the dashboard's
@@ -213,7 +227,8 @@ pipeline/           ingest (replace-by-day), month-close gate, publish, mart exp
 dbt/                staging → FOCUS → allocation → marts, seeds, data tests, portable macros
 airflow/dags/       daily + month-close DAGs;  airflow/tests/  DAG tests
 tests/              pytest: double count, re-run safety, gate, determinism
-dashboards/         Evidence.dev pages (sources read Parquet exports of the marts)
+dashboards/         Evidence.dev pages; sources read Parquet exports of the marts
+scripts/            renders REVIEW_LOG.md into the "What review caught" page
 docs/               build spec and progress log
 ```
 

@@ -5,8 +5,8 @@
 - [x] 2b. Generator + raw data
 - [x] 3. dbt models + tests
 - [x] 4. Airflow DAG + month-close gate
-- [ ] 5. Review pass 1 → fix → verify → REVIEW_LOG.md
-- [ ] 6. Evidence.dev pages + GitHub Actions → Netlify
+- [x] 5. Review pass 1 → fix → verify → REVIEW_LOG.md (pass 1: 3 findings; pass 2: 5 findings)
+- [x] 6. Evidence.dev pages + GitHub Actions → Netlify (deploy step skips cleanly: no Netlify secrets set)
 - [ ] 7. Final review pass → deploy
 
 ## Decisions
@@ -49,6 +49,31 @@
   pins clash with dbt's; the DAG shells out to `dbt` (`DBT_BIN`).
 - **Paths are env-configurable** (`WAREHOUSE_PATH`, `RAW_PATH`, `PUBLISHED_PATH`,
   `ALERTS_PATH`) so tests run the real DAGs against private copies.
+
+- **Daily DAG uses a data-interval timetable** (review F-1.1): the run firing at
+  D+1 00:00 loads day D. Airflow 3's `@daily` would point at the day just starting.
+- **One "naive" definition** (review F-1.2): every line + every nested credit, by
+  invoice month. Its gap to the invoice is purely the double count; the mart also
+  carries `naive_double_count` = naive − platform before rounding (F-2.3).
+- **GCP credit summary lines are per invoice month** (F-2.3), like the rows they
+  repeat; the GCP line id includes `invoice.month`.
+- **Month close reloads every landing day holding rows invoiced in the month**
+  (F-2.1), found by scanning GCP landing files: the month's days + the previous
+  month's last day when it has late rows.
+- **Unknown line types fail loudly** (F-2.4): they map to a NULL `ChargeCategory`.
+- **Dashboards read Parquet exports of the marts**, not the warehouse:
+  `@evidence-dev/duckdb` pins `@duckdb/node-api` 1.x, which cannot open a DuckDB
+  2.0 file ("version number 999"). Parquet is stable across versions, and the site
+  is a snapshot of reconciled marts.
+- **The Evidence build is verified in CI, not in this sandbox:** Evidence's WASM
+  DuckDB downloads its Parquet extension from extensions.duckdb.org, which this
+  sandbox's network blocks (sources hang after the first table). GitHub runners
+  reach it; CI runs `build:strict`.
+- **"What review caught"** is generated from `REVIEW_LOG.md` at build time; fenced
+  code becomes escaped `<pre>` because Evidence executes every fenced block as SQL.
+- **Netlify:** the workflow deploys only when `NETLIFY_AUTH_TOKEN` and
+  `NETLIFY_SITE_ID` are set; neither is configured, so CI builds the site, uploads
+  it as the `evidence-site` artifact, and prints a notice instead of deploying.
 
 ## Evidence log
 

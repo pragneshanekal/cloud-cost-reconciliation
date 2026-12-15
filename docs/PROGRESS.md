@@ -83,6 +83,12 @@
 - **Dashboards have no dropdown filters**, so every section is prerendered with data;
   CI prints each page's prerendered text and fails on a query error (`scripts/check_site.py`).
 
+- **Budgets are set on a net basis** (visual review, 2026-12-15): budgets were drawn
+  from gross tagged cost, but actuals are net of credits and lose untagged spend to
+  Unallocated, so every team-month came in 5–30% under budget and the variance view
+  never showed an overrun. Budgets now sit in a band around the net basis (1, 2 and 6
+  of 7 rows over budget in Oct, Nov, Dec as spend rises).
+
 ## Evidence log
 
 - `airflow dags test cloud_cost_daily 2026-11-30` → success (ingest + dbt build, 31 nodes pass).

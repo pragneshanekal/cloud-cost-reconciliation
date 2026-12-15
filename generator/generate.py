@@ -478,7 +478,10 @@ def gen_budgets(rng, aws_res, gcp_res) -> list[dict]:
     for m in MONTHS:
         days = calendar.monthrange(2026, int(m[-2:]))[1]
         for t in TEAMS:
-            factor = rng.uniform(0.88, 1.10)
+            # Actuals are net of credits and lose untagged spend to Unallocated
+            # (~20% below gross tagged cost), so budgets are set on that net basis
+            # with a +/-12% band: some team-months land over budget, some under.
+            factor = rng.uniform(0.70, 0.94)
             out.append({"team": t, "month": m,
                         "budget_usd": f"{round(expected[t] * days * factor, -3):.2f}"})
     return out

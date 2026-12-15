@@ -1,6 +1,6 @@
 """Cloud cost pipeline DAGs.
 
-cloud_cost_daily        ingest one usage day (replaces its partition) -> dbt build
+cloud_cost_daily        ingest the usage day that just ended (replaces its partition) -> dbt build
 cloud_cost_month_close  reload the month -> dbt build -> reconciliation gate -> publish
 
 Re-run safety: ingest deletes and re-inserts the day's partition in one transaction,
@@ -26,6 +26,7 @@ from pathlib import Path
 
 from airflow.sdk import DAG, Param
 from airflow.providers.standard.operators.python import PythonOperator
+from airflow.timetables.interval import CronDataIntervalTimetable
 
 try:
     from airflow.sdk.exceptions import AirflowFailException
@@ -71,15 +72,17 @@ def _connect():
     return ingest.connect(warehouse_path())
 
 
-def ingest_day(ds: str, **_) -> dict:
+def ingest_day(data_interval_start, **_) -> dict:
+    """Load the usage day that just ended: the run's data interval [D, D+1) fires at D+1 00:00."""
     from pipeline import ingest
 
+    day = data_interval_start.date()
     con = _connect()
     try:
-        counts = ingest.load_day(con, date.fromisoformat(ds), raw_path())
+        counts = ingest.load_day(con, day, raw_path())
     finally:
         con.close()
-    log.info("loaded %s: %s", ds, counts)
+    log.info("loaded %s: %s", day, counts)
     return counts
 
 
@@ -169,7 +172,10 @@ with DAG(
     description="Ingest one usage day of AWS + GCP billing (replace partition), rebuild models",
     start_date=datetime(2026, 10, 1, tzinfo=timezone.utc),
     end_date=datetime(2026, 12, 31, tzinfo=timezone.utc),
-    schedule="@daily",
+    # Data-interval timetable: the run that fires at D+1 00:00 covers usage day D.
+    # (Airflow 3's "@daily" is a trigger timetable whose logical date is the firing
+    # time, which would point ingest at a day that has only just started.)
+    schedule=CronDataIntervalTimetable("0 0 * * *", timezone="UTC"),
     catchup=False,
     max_active_runs=1,
     default_args=DEFAULT_ARGS,

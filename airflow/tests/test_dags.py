@@ -82,6 +82,27 @@ def test_broken_invoice_fails_gate_and_blocks_publish(sandbox):
     assert '"try_number": 1' in alerts and '"try_number": 2' not in alerts
 
 
+def test_scheduled_daily_run_loads_the_day_that_ended(sandbox):
+    # The run that fires at 2026-10-02 00:00 must load usage day 2026-10-01, the only
+    # day whose files exist in this landing folder. Fails if ingest is keyed on the
+    # firing time (it would look for 2026-10-02 and fail after retries).
+    import duckdb
+
+    tmp, env = sandbox
+    for src in ("aws_cur", "gcp_billing"):
+        link = tmp / "raw" / src
+        link.unlink()
+        link.mkdir()
+        (link / "usage_date=2026-10-01").symlink_to(ROOT / "data" / "raw" / src / "usage_date=2026-10-01")
+    with duckdb.connect(str(tmp / "w.duckdb")) as c:
+        c.execute("delete from raw.aws_cur where _partition_date = '2026-10-01'")
+    r = dags_test(env, "cloud_cost_daily", "2026-10-02")
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    with duckdb.connect(str(tmp / "w.duckdb"), read_only=True) as c:
+        n = c.execute("select count(*) from raw.aws_cur where _partition_date = '2026-10-01'").fetchone()[0]
+    assert n > 0
+
+
 def test_daily_ingest_rerun_is_idempotent(sandbox):
     # Running the same day twice must leave the warehouse unchanged.
     # Fails if ingest appends to the day's partition instead of replacing it.
@@ -92,7 +113,7 @@ def test_daily_ingest_rerun_is_idempotent(sandbox):
     with duckdb.connect(str(tmp / "w.duckdb"), read_only=True) as c:
         before = c.execute(q).fetchone()
     for _ in range(2):
-        r = dags_test(env, "cloud_cost_daily", "2026-10-31")
+        r = dags_test(env, "cloud_cost_daily", "2026-11-01")  # loads 2026-10-31
         assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
     with duckdb.connect(str(tmp / "w.duckdb"), read_only=True) as c:
         assert c.execute(q).fetchone() == before

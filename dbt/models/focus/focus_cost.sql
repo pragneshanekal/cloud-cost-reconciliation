@@ -44,7 +44,7 @@ with aws as (
 ),
 gcp_rows as (
     select * from {{ ref('int_gcp_lines_classified') }}
-    where line_class in ('usage', 'adjustment')
+    where line_class in ('usage', 'adjustment', 'unmapped')
 ),
 gcp_base as (
     select
@@ -59,7 +59,8 @@ gcp_base as (
         {{ dbt.dateadd('month', 1, 'invoice_month') }}   as BillingPeriodEnd,
         charge_period_start                              as ChargePeriodStart,
         charge_period_end                                as ChargePeriodEnd,
-        case line_class when 'usage' then 'Usage' else 'Adjustment' end as ChargeCategory,
+        case line_class when 'usage' then 'Usage' when 'adjustment' then 'Adjustment' end
+                                                         as ChargeCategory,
         coalesce(adjustment_description, sku_description) as ChargeDescription,
         service_name                                     as ServiceName,
         sku_id                                           as SkuId,

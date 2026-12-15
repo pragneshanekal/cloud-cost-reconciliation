@@ -10,8 +10,9 @@ models:
           - unique
       - name: ChargeCategory
         data_tests:
-          # Fails when the export grows a line type the CASE mapping does not know
-          # (e.g. AWS Tax, SavingsPlanCoveredUsage): it would map to NULL.
+          # Fails when either export grows a line type the mapping does not know
+          # (AWS Tax / SavingsPlanCoveredUsage, GCP cost_type tax / rounding error):
+          # it maps to NULL instead of being silently relabelled.
           - not_null
           - accepted_values:
               arguments:

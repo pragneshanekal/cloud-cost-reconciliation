@@ -3,8 +3,8 @@
 - [x] 1. Reviewer skill (`.claude/skills/data-pipeline-review/SKILL.md`)
 - [x] 2a. Repo scaffold
 - [x] 2b. Generator + raw data
-- [ ] 3. dbt models + tests
-- [ ] 4. Airflow DAG + month-close gate
+- [x] 3. dbt models + tests
+- [x] 4. Airflow DAG + month-close gate
 - [ ] 5. Review pass 1 → fix → verify → REVIEW_LOG.md
 - [ ] 6. Evidence.dev pages + GitHub Actions → Netlify
 - [ ] 7. Final review pass → deploy
@@ -36,3 +36,29 @@
 - **Untagged share** of usage cost is asserted to be 8–15% at generation time (12.0%).
 - Tax, support, marketplace and commitment amortization are out of scope, so
   EffectiveCost = BilledCost.
+- **Two Airflow DAGs.** `cloud_cost_daily` (ingest one day → dbt build, excluding the
+  `month_close`-tagged tests, since a month in progress is not expected to tie) and
+  `cloud_cost_month_close` (reload month + invoices → dbt build → gate → publish).
+  The gate raises `AirflowFailException` with `retries=0`: an invoice mismatch is
+  permanent, so retrying would only delay the alert. Ingest and dbt retry twice.
+- **Alerting** is `on_failure_callback` → error log + `data/alerts.log` (JSON lines),
+  a stand-in for Slack/PagerDuty.
+- **Publishing** = exporting the closed month's marts to `data/published/<YYYY-MM>/`
+  with a `_CLOSED.json` gate summary. It only runs after the gate succeeds.
+- **Airflow runs in its own virtualenv** (`.venv-airflow`, Airflow 3.4.1) because its
+  pins clash with dbt's; the DAG shells out to `dbt` (`DBT_BIN`).
+- **Paths are env-configurable** (`WAREHOUSE_PATH`, `RAW_PATH`, `PUBLISHED_PATH`,
+  `ALERTS_PATH`) so tests run the real DAGs against private copies.
+
+## Evidence log
+
+- `airflow dags test cloud_cost_daily 2026-11-30` → success (ingest + dbt build, 31 nodes pass).
+- `airflow dags test cloud_cost_month_close 2026-12-03` (closes 2026-11) → gate tied
+  out (AWS 1,388,356.61 = 1,388,356.61; GCP 781,321.76 = 781,321.76), published.
+- Same run with the GCP Nov invoice changed to 781,321.77 → gate failed on try 1:
+  `Google Cloud: invoice 781321.77 vs platform 781321.76 (difference -0.01, mismatch)`;
+  publish did not run; alert written. Automated in `airflow/tests/test_dags.py`.
+- Mutation checks run by hand: keeping GCP credit lines in FOCUS fails
+  `assert_focus_total_equals_source`; a duplicated alias in `team_lookup.csv` fails
+  `unique_team_lookup_lookup_value`; removing the DELETE in `load_day` fails both
+  re-run tests.

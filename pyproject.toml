@@ -14,3 +14,6 @@ dependencies = [
 
 [project.optional-dependencies]
 airflow = ["apache-airflow>=2.10"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

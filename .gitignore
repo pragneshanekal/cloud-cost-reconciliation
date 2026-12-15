@@ -12,3 +12,5 @@ dashboards/node_modules/
 dashboards/.evidence/
 dashboards/build/
 .DS_Store
+.venv-airflow/
+data/published/

@@ -1,0 +1,6 @@
+apache-airflow==3.4.1
+apache-airflow-providers-standard==1.22.1
+duckdb==2.0.1
+pyarrow
+pandas
+pytest

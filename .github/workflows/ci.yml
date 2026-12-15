@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-airflow.txt
+
+      - name: Install pipeline dependencies
+        run: pip install -r requirements.txt
+
+      - name: make all (generate → load → dbt build + tests → pytest)
+        run: make all
+
+      - name: Install Airflow (separate virtualenv)
+        run: |
+          python -m venv .venv-airflow
+          .venv-airflow/bin/pip install -r requirements-airflow.txt
+
+      - name: Airflow DAG tests (dags test, gate blocks a broken invoice)
+        run: DBT_BIN="$(which dbt)" make test-airflow
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboards/package-lock.json
+
+      - name: Build Evidence site
+        run: |
+          (cd dashboards && npm ci)
+          make dashboards
+
+      - name: Deploy to Netlify
+        if: ${{ env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        run: npx --yes netlify-cli@17 deploy --dir dashboards/build --prod --site "$NETLIFY_SITE_ID" --auth "$NETLIFY_AUTH_TOKEN" --message "ci ${GITHUB_SHA::7}"
+
+      - name: Skip deploy (Netlify secrets not configured)
+        if: ${{ env.NETLIFY_AUTH_TOKEN == '' || env.NETLIFY_SITE_ID == '' }}
+        run: echo "::notice::NETLIFY_AUTH_TOKEN / NETLIFY_SITE_ID not set; site built but not deployed."

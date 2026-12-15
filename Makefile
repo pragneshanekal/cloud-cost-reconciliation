@@ -21,7 +21,9 @@ test:            ## python tests (double count, re-run safety, gate, determinism
 test-airflow:    ## Airflow DAG tests (needs the airflow extra, see README)
 	$(AIRFLOW_PY) -m pytest -q airflow/tests
 
-dashboards:      ## build the Evidence site into dashboards/build
+dashboards:      ## export marts + review log, build the Evidence site into dashboards/build
+	$(PY) -m pipeline.export_marts
+	$(PY) scripts/render_review_page.py
 	cd dashboards && npm run sources && npm run build
 
 clean:

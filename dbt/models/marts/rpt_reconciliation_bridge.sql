@@ -33,24 +33,41 @@ c as (
     left join mirrors  as mi on mi.invoice_month = m.invoice_month
     left join platform as p  on p.provider_name = m.provider_name and p.invoice_month = m.invoice_month
 ),
+-- Amounts stay at full precision (decimal(38,6)): rounding a residual to cents
+-- would hide sub-cent gaps. amount_usd is the display value; the computed
+-- "rounding" line makes the displayed steps add up to the displayed platform total.
 steps as (
     select provider_name, invoice_month, 1 as step_order, 'start' as step_kind,
-           'Naive sum: every line + every nested credit' as step, naive_total as amount from c
+           'Naive sum: every line + every nested credit' as step,
+           cast(naive_total as decimal(38, 6)) as amount,
+           round(naive_total, 2) as amount_usd from c
     union all
     select provider_name, invoice_month, 2, 'adjust',
-           'Remove credit lines that repeat nested credits (double count)', remove_mirrors from c
+           'Remove credit lines that repeat nested credits (double count)',
+           cast(remove_mirrors as decimal(38, 6)), round(remove_mirrors, 2) from c
     union all
-    select provider_name, invoice_month, 3, 'subtotal',
-           'Platform billed cost (FOCUS)', platform_cost from c
+    select provider_name, invoice_month, 3, 'rounding',
+           'Rounding to cents (display only)',
+           cast(round(platform_cost, 2) - round(naive_total, 2) - round(remove_mirrors, 2)
+                - (platform_cost - naive_total - remove_mirrors) as decimal(38, 6)),
+           round(platform_cost, 2) - round(naive_total, 2) - round(remove_mirrors, 2)
+               - round(platform_cost - naive_total - remove_mirrors, 2) from c
     union all
-    select provider_name, invoice_month, 4, 'residual',
+    select provider_name, invoice_month, 4, 'subtotal',
+           'Platform billed cost (FOCUS)',
+           cast(platform_cost as decimal(38, 6)), round(platform_cost, 2) from c
+    union all
+    select provider_name, invoice_month, 5, 'residual',
            'Unexplained: FOCUS vs bridge steps',
-           platform_cost - (naive_total + remove_mirrors) from c
+           cast(platform_cost - (naive_total + remove_mirrors) as decimal(38, 6)),
+           round(platform_cost - (naive_total + remove_mirrors), 2) from c
     union all
-    select provider_name, invoice_month, 5, 'end',
-           'Provider invoice', invoice_amount from c
+    select provider_name, invoice_month, 6, 'end',
+           'Provider invoice', cast(invoice_amount as decimal(38, 6)), invoice_amount from c
     union all
-    select provider_name, invoice_month, 6, 'residual',
-           'Difference: platform vs invoice', round(platform_cost, 2) - invoice_amount from c
+    select provider_name, invoice_month, 7, 'residual',
+           'Difference: platform vs invoice',
+           cast(round(platform_cost, 2) - invoice_amount as decimal(38, 6)),
+           round(platform_cost, 2) - invoice_amount from c
 )
-select *, round(amount, 2) as amount_usd from steps
+select * from steps

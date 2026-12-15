@@ -38,7 +38,7 @@ invoice month, because late-arriving month-end usage is invoiced the next month.
   <Column id=invoice_amount title=Invoice fmt='$#,##0.00' />
   <Column id=platform_billed_cost title=Platform fmt='$#,##0.00' />
   <Column id=difference title=Difference fmt='$#,##0.00' contentType=colorscale />
-  <Column id=naive_difference title="Naive − invoice" fmt='$#,##0.00' />
+  <Column id=naive_double_count title="Naive double count" fmt='$#,##0.00' />
   <Column id=status title=Status />
 </DataTable>
 

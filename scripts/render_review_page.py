@@ -1,8 +1,8 @@
 """Render REVIEW_LOG.md as the dashboard's "What review caught" page, verbatim.
 
 The text is not edited, filtered or summarised. Only what Evidence's Markdown/Svelte
-needs is escaped: code fences become plain `text` blocks (an ```sql fence would be
-executed as a query) and { } < > in prose become HTML entities.
+needs is escaped: fenced code blocks become HTML <pre> blocks (Evidence runs every
+fenced block as a query) and { } < > & become HTML entities.
 """
 
 from __future__ import annotations
@@ -24,14 +24,20 @@ def escape_prose(line: str) -> str:
     return "".join(p if p.startswith("`") else "".join(ENTITIES.get(ch, ch) for ch in p) for p in parts)
 
 
+def escape_code(line: str) -> str:
+    line = line.replace("&", "&amp;")
+    return "".join(ENTITIES.get(ch, ch) for ch in line)
+
+
 def render(md: str) -> str:
     out, in_fence = [], False
     for line in md.splitlines():
         if line.lstrip().startswith("```"):
-            out.append("```text" if not in_fence else "```")
+            indent = line[: len(line) - len(line.lstrip())]
+            out.append(f"{indent}<pre class=\"review-code\">" if not in_fence else f"{indent}</pre>")
             in_fence = not in_fence
             continue
-        out.append(line if in_fence else escape_prose(line))
+        out.append(escape_code(line) if in_fence else escape_prose(line))
     body = "\n".join(out)
     return (
         "---\ntitle: What review caught\n---\n\n"

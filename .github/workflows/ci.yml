@@ -18,9 +18,9 @@ jobs:
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           cache: pip
@@ -42,7 +42,7 @@ jobs:
       - name: Airflow DAG tests (dags test, gate blocks a broken invoice)
         run: DBT_BIN="$(which dbt)" make test-airflow
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -52,6 +52,12 @@ jobs:
         run: |
           (cd dashboards && npm ci)
           make dashboards
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: evidence-site
+          path: dashboards/build
+          retention-days: 7
 
       - name: Deploy to Netlify
         if: ${{ env.NETLIFY_AUTH_TOKEN != '' && env.NETLIFY_SITE_ID != '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
